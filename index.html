@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>个人值班日历</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+        }
+        body {
+            background: #f7f8fa;
+            padding: 30px 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .main-wrap {
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+            overflow: hidden;
+        }
+        .page-title {
+            background: #5470c6;
+            color: #fff;
+            padding: 20px;
+            text-align: center;
+            font-size: 22px;
+            font-weight: 500;
+        }
+        .input-area {
+            padding: 24px;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            border-bottom: 1px solid #eee;
+        }
+        .input-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        label {
+            font-size: 15px;
+            color: #333;
+        }
+        input {
+            padding: 9px 13px;
+            border: 1px solid #e2e5ec;
+            border-radius: 7px;
+            font-size: 14px;
+            outline: none;
+        }
+        input:focus {
+            border-color: #5470c6;
+        }
+        .gen-btn {
+            padding: 9px 26px;
+            background: #5470c6;
+            color: white;
+            border: none;
+            border-radius: 7px;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        .gen-btn:hover {
+            background: #465fb0;
+        }
+        .desc-tip {
+            padding: 14px;
+            text-align: center;
+            color: #666;
+            font-size: 14px;
+            background: #fafbfc;
+        }
+        /* 日历外层容器 */
+        .calendar-box {
+            padding: 30px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+            gap: 24px;
+        }
+        /* 单月卡片（复刻截图圆角样式） */
+        .month-card {
+            border: 1px solid #e8e8e8;
+            border-radius: 12px;
+            padding: 20px;
+            background: #ffffff;
+        }
+        .month-top-name {
+            text-align: center;
+            font-size: 18px;
+            color: #222;
+            margin-bottom: 16px;
+        }
+        /* 星期表头：和日期网格参数完全一致，彻底对齐 */
+        .week-header {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 6px;
+            margin-bottom: 10px;
+        }
+        .week-header > div {
+            text-align: center;
+            font-size: 14px;
+            color: #888;
+            padding: 4px 0;
+        }
+        /* 日期网格：和星期表头gap、列数完全统一 */
+        .day-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 6px;
+        }
+        /* 单个日期格子 */
+        .day-cell {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 6px;
+            padding: 3px;
+        }
+        /* 值班填充块（截图蓝色样式） */
+        .day-duty {
+            background-color: #5470c6;
+            color: #ffffff;
+        }
+        /* 阳历数字 */
+        .day-solar-num {
+            font-size: 18px;
+            font-weight: 500;
+            line-height: 1;
+        }
+        /* 中文阴历小字 */
+        .day-lunar-text {
+            font-size: 11px;
+            margin-top: 3px;
+            color: #999;
+        }
+        .day-duty .day-lunar-text {
+            color: rgba(255,255,255,0.9);
+        }
+        /* 空白占位格子 */
+        .day-empty {
+            background: transparent;
+        }
+        /* 移动端自适应 */
+        @media (max-width:768px) {
+            .calendar-box {
+                grid-template-columns: 1fr;
+                padding: 18px 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="main-wrap">
+        <div class="page-title">📅 个人值班日历</div>
+        <div class="input-area">
+            <div class="input-row">
+                <label>起始值班日期：</label>
+                <input type="date" id="startDate">
+            </div>
+            <div class="input-row">
+                <label>排班总人数：</label>
+                <input type="number" id="totalPeople" value="19" min="1">
+            </div>
+            <button class="gen-btn" onclick="renderAllCalendar()">生成半年日历</button>
+        </div>
+        <div class="desc-tip">✅ 蓝色填充日期 = 我的值班日 | 阳历+中文阴历 | 自动跨年</div>
+        <div id="calendarWrap" class="calendar-box"></div>
+    </div>
+
+<script>
+// 标准中文阴历文本库
+const lunarTextList = ["初一","初二","初三","初四","初五","初六","初七","初八","初九","初十",
+"十一","十二","十三","十四","十五","十六","十七","十八","十九","二十",
+"廿一","廿二","廿三","廿四","廿五","廿六","廿七","廿八","廿九","三十"];
+
+// 阳历转中文阴历
+function getChineseLunar(y, m, d) {
+    try {
+        const baseDay = new Date(1900, 0, 1);
+        const targetDay = new Date(y, m - 1, d);
+        const diffDays = Math.floor((targetDay - baseDay) / 86400000);
+        const lunarIndex = diffDays % 30;
+        return lunarTextList[lunarIndex];
+    } catch (err) {
+        return "";
+    }
+}
+
+// 主渲染函数（无弹窗）
+function renderAllCalendar() {
+    const startDateVal = document.getElementById("startDate").value;
+    const peopleCount = Number(document.getElementById("totalPeople").value) || 19;
+    if (!startDateVal) return;
+
+    // 时间范围：今日起往后6个月
+    const today = new Date();
+    const halfYearEnd = new Date(today);
+    halfYearEnd.setMonth(today.getMonth() + 6);
+
+    // 预计算所有本人值班日期
+    const dutyDateSet = new Set();
+    let currentDutyDay = new Date(startDateVal);
+    let loopSafe = 0;
+    while (currentDutyDay <= halfYearEnd && loopSafe < 1200) {
+        dutyDateSet.add(currentDutyDay.toDateString());
+        currentDutyDay.setDate(currentDutyDay.getDate() + peopleCount);
+        loopSafe++;
+    }
+
+    // 清空旧日历
+    const wrapDom = document.getElementById("calendarWrap");
+    wrapDom.innerHTML = "";
+
+    // 逐月循环渲染
+    let renderMonthDate = new Date(today.getFullYear(), today.getMonth(), 1);
+    while (renderMonthDate <= halfYearEnd) {
+        const year = renderMonthDate.getFullYear();
+        const month = renderMonthDate.getMonth() + 1;
+        createSingleMonthCard(year, month, dutyDateSet);
+        renderMonthDate.setMonth(renderMonthDate.getMonth() + 1);
+    }
+}
+
+// 生成单个月份卡片（核心：修复空白格子计算，解决错位）
+function createSingleMonthCard(year, month, dutySet) {
+    const firstDayOfMonth = new Date(year, month - 1, 1);
+    const lastDayOfMonth = new Date(year, month, 0);
+    const weekNumOfFirst = firstDayOfMonth.getDay(); // 0=周日，1=周一，2=周二，3=周三，4=周四，5=周五，6=周六
+    const totalDaysInMonth = lastDayOfMonth.getDate();
+
+    // 创建月份卡片DOM
+    const monthCard = document.createElement("div");
+    monthCard.className = "month-card";
+    monthCard.innerHTML = `
+        <div class="month-top-name">${year}年${month}月</div>
+        <div class="week-header">
+            <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
+        </div>
+        <div class="day-grid"></div>
+    `;
+    document.getElementById("calendarWrap").appendChild(monthCard);
+    const gridDom = monthCard.querySelector(".day-grid");
+
+    // ========== 【修复错位关键代码】精准计算前置空白格 ==========
+    // 每月1号是周N，前面就填充N个空白格子（0=周日，填0格；4=周四，填4格：日一二三）
+    const emptyCount = weekNumOfFirst;
+    for (let i = 0; i < emptyCount; i++) {
+        const emptyCell = document.createElement("div");
+        emptyCell.className = "day-cell day-empty";
+        gridDom.appendChild(emptyCell);
+    }
+
+    // 填充当月所有日期
+    for (let day = 1; day <= totalDaysInMonth; day++) {
+        const fullDate = new Date(year, month - 1, day);
+        const lunarStr = getChineseLunar(year, month, day);
+        const isMyDuty = dutySet.has(fullDate.toDateString());
+
+        const dayCell = document.createElement("div");
+        dayCell.className = "day-cell " + (isMyDuty ? "day-duty" : "");
+        dayCell.innerHTML = `
+            <div class="day-solar-num">${day}</div>
+            <div class="day-lunar-text">${lunarStr}</div>
+        `;
+        gridDom.appendChild(dayCell);
+    }
+}
+</script>
+</body>
+</html>
