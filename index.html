@@ -85,7 +85,7 @@
             grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
             gap: 24px;
         }
-        /* 单月卡片（复刻截图圆角样式） */
+        /* 单月卡片 */
         .month-card {
             border: 1px solid #e8e8e8;
             border-radius: 12px;
@@ -98,7 +98,7 @@
             color: #222;
             margin-bottom: 16px;
         }
-        /* 星期表头：和日期网格参数完全一致，彻底对齐 */
+        /* 星期表头 */
         .week-header {
             display: grid;
             grid-template-columns: repeat(7, 1fr);
@@ -111,7 +111,7 @@
             color: #888;
             padding: 4px 0;
         }
-        /* 日期网格：和星期表头gap、列数完全统一 */
+        /* 日期网格 */
         .day-grid {
             display: grid;
             grid-template-columns: repeat(7, 1fr);
@@ -126,8 +126,9 @@
             justify-content: center;
             border-radius: 6px;
             padding: 3px;
+            position: relative; /* 方便角标绝对定位 */
         }
-        /* 值班填充块（截图蓝色样式） */
+        /* 值班填充块 */
         .day-duty {
             background-color: #5470c6;
             color: #ffffff;
@@ -151,6 +152,38 @@
         .day-empty {
             background: transparent;
         }
+        
+        /* ========== 新增：节假日角标样式 ========== */
+        .day-badge {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            font-size: 10px;
+            padding: 1px 3px;
+            border-radius: 3px;
+            font-weight: bold;
+            line-height: 1;
+        }
+        /* 放假标记：红底白字 */
+        .badge-holiday {
+            background-color: #f5222d;
+            color: #ffffff;
+        }
+        /* 值班模式下放假标记颜色微调，更清晰 */
+        .day-duty .badge-holiday {
+            background-color: #ff4d4f;
+            color: #ffffff;
+        }
+        /* 调休补班标记：灰底白字（若当天值班则转为白底蓝字突出） */
+        .badge-work {
+            background-color: #8c8c8c;
+            color: #ffffff;
+        }
+        .day-duty .badge-work {
+            background-color: #ffffff;
+            color: #5470c6;
+        }
+
         /* 移动端自适应 */
         @media (max-width:768px) {
             .calendar-box {
@@ -174,45 +207,122 @@
             </div>
             <button class="gen-btn" onclick="renderAllCalendar()">生成半年日历</button>
         </div>
-        <div class="desc-tip">✅ 蓝色填充日期 = 我的值班日 | 阳历+中文阴历 | 自动跨年</div>
+        <div class="desc-tip">
+            ✅ 蓝色填充 = 我的值班日 | 传统纯汉字农历 | 
+            <span style="color: #f5222d; font-weight: bold;">[休]</span> 法定放假 | 
+            <span style="color: #8c8c8c; font-weight: bold;">[班]</span> 周末调休补班
+        </div>
         <div id="calendarWrap" class="calendar-box"></div>
     </div>
 
 <script>
-// 标准中文阴历文本库
-const lunarTextList = ["初一","初二","初三","初四","初五","初六","初七","初八","初九","初十",
-"十一","十二","十三","十四","十五","十六","十七","十八","十九","二十",
-"廿一","廿二","廿三","廿四","廿五","廿六","廿七","廿八","廿九","三十"];
+// 初始化：默认将起始日期设置为今天
+document.getElementById("startDate").valueAsDate = new Date();
 
-// 阳历转中文阴历
+// 传统农历月份汉字映射表
+const lunarMonths = ["正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月"];
+
+/**
+ * ==========================================
+ * 中国法定节假日及调休库（格式：'YYYY-MM-DD'）
+ * ==========================================
+ */
+const CHINA_HOLIDAYS = {
+    // ---- 放假日期 (打上“休”标签) ----
+    holidays: new Set([
+        // 2026元旦
+        '2026-01-01', '2026-01-02', '2026-01-03',
+        // 2026春节
+        '2026-02-15', '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-21', '2026-02-22', '2026-02-23',
+        // 2026清明节
+        '2026-04-04', '2026-04-05', '2026-04-06',
+        // 2026劳动节
+        '2026-05-01', '2026-05-02', '2026-05-03', '2026-05-04', '2026-05-05',
+        // 2026端午节
+        '2026-06-19', '2026-06-20', '2026-06-21',
+        // 2026中秋节
+        '2026-09-25', '2026-09-26', '2026-09-27',
+        // 2026国庆节
+        '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07'
+    ]),
+    
+    // ---- 调休补班工作日 (周末需要打上“班”标签) ----
+    workdays: new Set([
+        '2026-01-04', // 元旦调休上班
+        '2026-02-14', '2026-02-28', // 春节调休上班
+        '2026-05-09', // 劳动节调休上班
+        '2026-09-20', '2026-10-10'  // 国庆节调休上班
+    ])
+};
+
+/**
+ * 辅助函数：将日期对象格式化为标准 YYYY-MM-DD 用于匹配
+ */
+function formatDateString(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+/**
+ * 高效农历核心算法
+ */
 function getChineseLunar(y, m, d) {
     try {
-        const baseDay = new Date(1900, 0, 1);
         const targetDay = new Date(y, m - 1, d);
-        const diffDays = Math.floor((targetDay - baseDay) / 86400000);
-        const lunarIndex = diffDays % 30;
-        return lunarTextList[lunarIndex];
+        const numFormatter = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { month: 'numeric', day: 'numeric' });
+        const parts = numFormatter.formatToParts(targetDay);
+        
+        let lunarMonthNum = 1;
+        let lunarDayNum = 1;
+        
+        parts.forEach(p => {
+            if (p.type === 'month') lunarMonthNum = parseInt(p.value, 10);
+            if (p.type === 'day') lunarDayNum = parseInt(p.value, 10);
+        });
+
+        if (lunarDayNum === 1) {
+            return lunarMonths[(lunarMonthNum - 1) % 12];
+        }
+
+        if (lunarDayNum < 11) {
+            return "初" + ["", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"][lunarDayNum];
+        } else if (lunarDayNum < 20) {
+            return "十" + ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"][lunarDayNum - 10];
+        } else if (lunarDayNum === 20) {
+            return "二十";
+        } else if (lunarDayNum < 30) {
+            return "廿" + ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"][lunarDayNum - 20];
+        } else if (lunarDayNum === 30) {
+            return "三十";
+        }
+        return "";
     } catch (err) {
         return "";
     }
 }
 
-// 主渲染函数（无弹窗）
+// 主渲染函数
 function renderAllCalendar() {
     const startDateVal = document.getElementById("startDate").value;
     const peopleCount = Number(document.getElementById("totalPeople").value) || 19;
-    if (!startDateVal) return;
+    if (!startDateVal) {
+        alert("请选择起始值班日期！");
+        return;
+    }
 
-    // 时间范围：今日起往后6个月
-    const today = new Date();
-    const halfYearEnd = new Date(today);
-    halfYearEnd.setMonth(today.getMonth() + 6);
+    const startDutyDate = new Date(startDateVal);
+    const startRenderMonth = new Date(startDutyDate.getFullYear(), startDutyDate.getMonth(), 1);
+    const endRenderMonth = new Date(startRenderMonth);
+    endRenderMonth.setMonth(startRenderMonth.getMonth() + 6);
 
     // 预计算所有本人值班日期
     const dutyDateSet = new Set();
-    let currentDutyDay = new Date(startDateVal);
+    let currentDutyDay = new Date(startDutyDate);
+    
     let loopSafe = 0;
-    while (currentDutyDay <= halfYearEnd && loopSafe < 1200) {
+    while (currentDutyDay <= endRenderMonth && loopSafe < 120) {
         dutyDateSet.add(currentDutyDay.toDateString());
         currentDutyDay.setDate(currentDutyDay.getDate() + peopleCount);
         loopSafe++;
@@ -223,8 +333,8 @@ function renderAllCalendar() {
     wrapDom.innerHTML = "";
 
     // 逐月循环渲染
-    let renderMonthDate = new Date(today.getFullYear(), today.getMonth(), 1);
-    while (renderMonthDate <= halfYearEnd) {
+    let renderMonthDate = new Date(startRenderMonth);
+    while (renderMonthDate < endRenderMonth) {
         const year = renderMonthDate.getFullYear();
         const month = renderMonthDate.getMonth() + 1;
         createSingleMonthCard(year, month, dutyDateSet);
@@ -232,14 +342,13 @@ function renderAllCalendar() {
     }
 }
 
-// 生成单个月份卡片（核心：修复空白格子计算，解决错位）
+// 生成单个月份卡片
 function createSingleMonthCard(year, month, dutySet) {
     const firstDayOfMonth = new Date(year, month - 1, 1);
     const lastDayOfMonth = new Date(year, month, 0);
-    const weekNumOfFirst = firstDayOfMonth.getDay(); // 0=周日，1=周一，2=周二，3=周三，4=周四，5=周五，6=周六
+    const weekNumOfFirst = firstDayOfMonth.getDay(); 
     const totalDaysInMonth = lastDayOfMonth.getDate();
 
-    // 创建月份卡片DOM
     const monthCard = document.createElement("div");
     monthCard.className = "month-card";
     monthCard.innerHTML = `
@@ -252,8 +361,7 @@ function createSingleMonthCard(year, month, dutySet) {
     document.getElementById("calendarWrap").appendChild(monthCard);
     const gridDom = monthCard.querySelector(".day-grid");
 
-    // ========== 【修复错位关键代码】精准计算前置空白格 ==========
-    // 每月1号是周N，前面就填充N个空白格子（0=周日，填0格；4=周四，填4格：日一二三）
+    // 填充前置空白格
     const emptyCount = weekNumOfFirst;
     for (let i = 0; i < emptyCount; i++) {
         const emptyCell = document.createElement("div");
@@ -264,12 +372,23 @@ function createSingleMonthCard(year, month, dutySet) {
     // 填充当月所有日期
     for (let day = 1; day <= totalDaysInMonth; day++) {
         const fullDate = new Date(year, month - 1, day);
+        const dateStr = formatDateString(fullDate); // 获取 'YYYY-MM-DD' 格式
+        
         const lunarStr = getChineseLunar(year, month, day);
         const isMyDuty = dutySet.has(fullDate.toDateString());
+
+        // 判断是否为国家法定节假日或补班日
+        let badgeHtml = "";
+        if (CHINA_HOLIDAYS.holidays.has(dateStr)) {
+            badgeHtml = `<div class="day-badge badge-holiday">休</div>`;
+        } else if (CHINA_HOLIDAYS.workdays.has(dateStr)) {
+            badgeHtml = `<div class="day-badge badge-work">班</div>`;
+        }
 
         const dayCell = document.createElement("div");
         dayCell.className = "day-cell " + (isMyDuty ? "day-duty" : "");
         dayCell.innerHTML = `
+            ${badgeHtml}
             <div class="day-solar-num">${day}</div>
             <div class="day-lunar-text">${lunarStr}</div>
         `;
